@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Podman Web UI</title>
+<style>
+  :root {
+    --bg: #0d0f12;
+    --bg2: #141720;
+    --bg3: #1c2030;
+    --bg4: #242840;
+    --border: #2a2f44;
+    --border2: #363d5c;
+    --text: #e2e6f0;
+    --text2: #8a92b2;
+    --text3: #555e80;
+    --accent: #4a9eff;
+    --accent2: #1a5fc8;
+    --green: #22c55e;
+    --green-bg: #0d2718;
+    --red: #ef4444;
+    --red-bg: #2a0d0d;
+    --yellow: #f59e0b;
+    --yellow-bg: #2a1f05;
+    --purple: #a78bfa;
+    --cyan: #22d3ee;
+    --mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+    --sans: 'IBM Plex Sans', 'Liberation Sans', system-ui, sans-serif;
+    --radius: 6px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; line-height: 1.5; min-height: 100vh; }
+
+  /* Layout */
+  #app { display: grid; grid-template-rows: 48px 1fr; min-height: 100vh; }
+  header { background: var(--bg2); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 20px; gap: 16px; position: sticky; top: 0; z-index: 100; }
+  .logo { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--accent); letter-spacing: 0.05em; text-transform: uppercase; }
+  .logo svg { width: 20px; height: 20px; }
+  .header-status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text2); margin-left: 8px; }
+  .status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text3); }
+  .status-dot.ok { background: var(--green); box-shadow: 0 0 6px var(--green); }
+  .status-dot.err { background: var(--red); }
+  nav { display: flex; gap: 2px; margin-left: auto; }
+  nav button { background: none; border: none; color: var(--text2); font-family: var(--sans); font-size: 13px; padding: 6px 14px; border-radius: var(--radius); cursor: pointer; transition: all 0.15s; }
+  nav button:hover { background: var(--bg3); color: var(--text); }
+  nav button.active { background: var(--bg4); color: var(--accent); }
+  .header-actions { display: flex; gap: 8px; margin-left: 8px; }
+  .btn-icon { background: none; border: 1px solid var(--border); color: var(--text2); width: 30px; height: 30px; border-radius: var(--radius); cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 14px; transition: all 0.15s; }
+  .btn-icon:hover { border-color: var(--border2); color: var(--text); background: var(--bg3); }
+
+  main { padding: 20px; overflow: auto; }
+
+  /* Panels */
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  /* Stats bar */
+  .stats-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 20px; }
+  .stat-card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px; }
+  .stat-label { font-size: 11px; color: var(--text3); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 4px; }
+  .stat-value { font-family: var(--mono); font-size: 22px; font-weight: 600; color: var(--text); }
+  .stat-value.green { color: var(--green); }
+  .stat-value.red { color: var(--red); }
+  .stat-value.yellow { color: var(--yellow); }
+
+  /* Toolbar */
+  .toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .search-box { flex: 1; max-width: 320px; background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); display: flex; align-items: center; gap: 6px; padding: 0 10px; }
+  .search-box input { background: none; border: none; outline: none; color: var(--text); font-size: 13px; font-family: var(--sans); padding: 6px 0; width: 100%; }
+  .search-box input::placeholder { color: var(--text3); }
+  .search-icon { color: var(--text3); font-size: 13px; }
+  .filter-btn { background: var(--bg2); border: 1px solid var(--border); color: var(--text2); font-size: 12px; padding: 5px 12px; border-radius: var(--radius); cursor: pointer; transition: all 0.15s; }
+  .filter-btn:hover { border-color: var(--border2); color: var(--text); }
+  .filter-btn.active { border-color: var(--accent2); color: var(--accent); background: rgba(74,158,255,0.08); }
+  .spacer { flex: 1; }
+  .btn { background: var(--bg3); border: 1px solid var(--border2); color: var(--text); font-size: 12px; padding: 5px 14px; border-radius: var(--radius); cursor: pointer; transition: all 0.15s; font-family: var(--sans); }
+  .btn:hover { background: var(--bg4); border-color: var(--accent2); color: var(--accent); }
+  .btn.danger { border-color: #4a1515; color: var(--red); }
+  .btn.danger:hover { background: var(--red-bg); border-color: var(--red); }
+
+  /* Table */
+  .table-wrap { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  table { width: 100%; border-collapse: collapse; }
+  thead th { background: var(--bg3); color: var(--text3); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  thead th.sortable { cursor: pointer; user-select: none; }
+  thead th.sortable:hover { color: var(--text2); }
+  tbody tr { border-bottom: 1px solid var(--border); transition: background 0.1s; }
+  tbody tr:last-child { border-bottom: none; }
+  tbody tr:hover { background: rgba(255,255,255,0.025); }
+  td { padding: 10px 14px; vertical-align: middle; }
+  .cell-mono { font-family: var(--mono); font-size: 12px; }
+  .cell-muted { color: var(--text2); font-size: 13px; }
+  .cell-name { font-weight: 500; color: var(--text); }
+  .cell-image { color: var(--text2); font-size: 12px; font-family: var(--mono); max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* State badges */
+  .badge { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 20px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .badge::before { content: ''; width: 5px; height: 5px; border-radius: 50%; }
+  .badge-running { background: var(--green-bg); color: var(--green); border: 1px solid rgba(34,197,94,0.25); }
+  .badge-running::before { background: var(--green); box-shadow: 0 0 4px var(--green); animation: pulse 2s infinite; }
+  .badge-exited, .badge-stopped { background: var(--red-bg); color: #f87171; border: 1px solid rgba(239,68,68,0.2); }
+  .badge-exited::before, .badge-stopped::before { background: var(--red); }
+  .badge-paused { background: var(--yellow-bg); color: var(--yellow); border: 1px solid rgba(245,158,11,0.25); }
+  .badge-paused::before { background: var(--yellow); }
+  .badge-created { background: rgba(167,139,250,0.1); color: var(--purple); border: 1px solid rgba(167,139,250,0.25); }
+  .badge-created::before { background: var(--purple); }
+  @keyframes pulse { 0%,100%{ opacity:1 } 50%{ opacity:0.4 } }
+
+  /* Row actions */
+  .row-actions { display: flex; gap: 6px; opacity: 0; transition: opacity 0.15s; }
+  tr:hover .row-actions { opacity: 1; }
+  .act-btn { background: var(--bg3); border: 1px solid var(--border); color: var(--text2); font-size: 11px; padding: 3px 9px; border-radius: var(--radius); cursor: pointer; white-space: nowrap; transition: all 0.15s; font-family: var(--sans); }
+  .act-btn:hover { border-color: var(--border2); color: var(--text); background: var(--bg4); }
+  .act-btn.start:hover { border-color: rgba(34,197,94,0.5); color: var(--green); background: var(--green-bg); }
+  .act-btn.stop:hover { border-color: rgba(239,68,68,0.5); color: var(--red); background: var(--red-bg); }
+  .act-btn.remove:hover { border-color: rgba(239,68,68,0.5); color: var(--red); background: var(--red-bg); }
+
+  /* Empty state */
+  .empty-state { padding: 48px; text-align: center; color: var(--text3); }
+  .empty-state .icon { font-size: 36px; margin-bottom: 12px; opacity: 0.4; }
+  .empty-state p { font-size: 13px; }
+
+  /* Loading */
+  .loading { padding: 48px; text-align: center; color: var(--text3); }
+  .spinner { display: inline-block; width: 20px; height: 20px; border: 2px solid var(--border2); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; margin-bottom: 12px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Error banner */
+  .error-banner { background: var(--red-bg); border: 1px solid rgba(239,68,68,0.3); border-radius: var(--radius); padding: 12px 16px; margin-bottom: 16px; color: #fca5a5; font-size: 13px; display: flex; gap: 10px; align-items: flex-start; }
+  .error-banner strong { color: var(--red); }
+
+  /* Detail drawer */
+  #drawer { position: fixed; right: 0; top: 0; bottom: 0; width: 520px; background: var(--bg2); border-left: 1px solid var(--border); z-index: 200; display: flex; flex-direction: column; transform: translateX(100%); transition: transform 0.25s cubic-bezier(0.4,0,0.2,1); }
+  #drawer.open { transform: translateX(0); }
+  #overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 199; display: none; }
+  #overlay.open { display: block; }
+  .drawer-header { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 12px; }
+  .drawer-title { font-weight: 600; font-size: 14px; color: var(--text); flex: 1; font-family: var(--mono); }
+  .drawer-close { background: none; border: 1px solid var(--border); color: var(--text2); width: 28px; height: 28px; border-radius: var(--radius); cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 16px; transition: all 0.15s; }
+  .drawer-close:hover { background: var(--bg3); color: var(--text); border-color: var(--border2); }
+  .drawer-tabs { display: flex; gap: 2px; padding: 10px 20px 0; border-bottom: 1px solid var(--border); background: var(--bg3); }
+  .drawer-tab { background: none; border: none; color: var(--text3); font-size: 12px; padding: 6px 12px 8px; cursor: pointer; font-family: var(--sans); border-bottom: 2px solid transparent; transition: all 0.15s; margin-bottom: -1px; }
+  .drawer-tab:hover { color: var(--text2); }
+  .drawer-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .drawer-body { flex: 1; overflow: auto; padding: 16px 20px; }
+  .detail-section { margin-bottom: 20px; }
+  .detail-section h4 { font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text3); margin-bottom: 8px; font-weight: 600; }
+  .kv-grid { display: grid; grid-template-columns: 130px 1fr; gap: 4px 12px; }
+  .kv-key { color: var(--text3); font-size: 12px; padding: 3px 0; }
+  .kv-val { color: var(--text); font-size: 12px; font-family: var(--mono); padding: 3px 0; word-break: break-all; }
+  .log-box { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; font-family: var(--mono); font-size: 11px; color: #9fb3d0; line-height: 1.7; white-space: pre-wrap; word-break: break-all; max-height: calc(100vh - 200px); overflow: auto; }
+  .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stat-mini { background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 14px; }
+  .stat-mini .label { font-size: 11px; color: var(--text3); margin-bottom: 3px; }
+  .stat-mini .value { font-family: var(--mono); font-size: 16px; font-weight: 600; color: var(--text); }
+  .progress-bar { height: 4px; background: var(--bg4); border-radius: 2px; margin-top: 6px; overflow: hidden; }
+  .progress-fill { height: 100%; background: var(--accent); border-radius: 2px; transition: width 0.5s; }
+  .progress-fill.warn { background: var(--yellow); }
+  .progress-fill.danger { background: var(--red); }
+
+  /* Images panel */
+  .image-id { font-family: var(--mono); font-size: 12px; color: var(--text3); }
+  .image-name { font-size: 12px; color: var(--text2); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Responsive */
+  @media (max-width: 900px) {
+    #drawer { width: 100%; }
+    main { padding: 12px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+  <div class="logo">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><circle cx="7" cy="10" r="1.5" fill="currentColor"/><circle cx="12" cy="10" r="1.5" fill="currentColor"/><circle cx="17" cy="10" r="1.5" fill="currentColor"/></svg>
+    podman-ui
+  </div>
+  <div class="header-status">
+    <span class="status-dot" id="status-dot"></span>
+    <span id="status-text">connecting…</span>
+  </div>
+  <nav>
+    <button class="active" onclick="showPanel('containers')">Containers</button>
+    <button onclick="showPanel('images')">Images</button>
+    <button onclick="showPanel('networks')">Networks</button>
+    <button onclick="showPanel('volumes')">Volumes</button>
+  </nav>
+  <div class="header-actions">
+    <button class="btn-icon" title="Refresh" onclick="refresh()">↻</button>
+  </div>
+</header>
+
+<main>
+  <!-- CONTAINERS -->
+  <div id="panel-containers" class="panel active">
+    <div class="stats-bar" id="container-stats"></div>
+    <div id="containers-error"></div>
+    <div class="toolbar">
+      <div class="search-box">
+        <span class="search-icon">⌕</span>
+        <input type="text" id="container-search" placeholder="Filter by name, image, id…" oninput="renderContainers()">
+      </div>
+      <button class="filter-btn active" onclick="setFilter('all')" id="filter-all">All</button>
+      <button class="filter-btn" onclick="setFilter('running')" id="filter-running">Running</button>
+      <button class="filter-btn" onclick="setFilter('exited')" id="filter-exited">Stopped</button>
+    </div>
+    <div class="table-wrap" id="containers-table">
+      <div class="loading"><div class="spinner"></div><br>Loading containers…</div>
+    </div>
+  </div>
+
+  <!-- IMAGES -->
+  <div id="panel-images" class="panel">
+    <div id="images-error"></div>
+    <div class="toolbar">
+      <div class="search-box">
+        <span class="search-icon">⌕</span>
+        <input type="text" id="image-search" placeholder="Filter by name, id…" oninput="renderImages()">
+      </div>
+      <span class="spacer"></span>
+    </div>
+    <div class="table-wrap" id="images-table">
+      <div class="loading"><div class="spinner"></div><br>Loading images…</div>
+    </div>
+  </div>
+
+  <!-- NETWORKS -->
+  <div id="panel-networks" class="panel">
+    <div class="table-wrap" id="networks-table">
+      <div class="loading"><div class="spinner"></div><br>Loading networks…</div>
+    </div>
+  </div>
+
+  <!-- VOLUMES -->
+  <div id="panel-volumes" class="panel">
+    <div class="table-wrap" id="volumes-table">
+      <div class="loading"><div class="spinner"></div><br>Loading volumes…</div>
+    </div>
+  </div>
+</main>
+</div>
+
+<!-- Drawer overlay -->
+<div id="overlay" onclick="closeDrawer()"></div>
+<div id="drawer">
+  <div class="drawer-header">
+    <div class="drawer-title" id="drawer-title">Container</div>
+    <button class="drawer-close" onclick="closeDrawer()">✕</button>
+  </div>
+  <div class="drawer-tabs">
+    <button class="drawer-tab active" onclick="showDrawerTab('info')">Info</button>
+    <button class="drawer-tab" onclick="showDrawerTab('logs')">Logs</button>
+    <button class="drawer-tab" onclick="showDrawerTab('stats')">Stats</button>
+  </div>
+  <div class="drawer-body" id="drawer-body"></div>
+</div>
+
+<script>
+const api = {
+  get: (url) => fetch(url).then(r => r.json()),
+  post: (url) => fetch(url, {method:'POST'}).then(r => r.json()),
+  del: (url) => fetch(url, {method:'DELETE'}).then(r => r.json()),
+};
+
+let state = {
+  containers: [],
+  images: [],
+  networks: [],
+  volumes: [],
+  filter: 'all',
+  activePanel: 'containers',
+  drawer: { open: false, cid: null, tab: 'info' },
+  refreshTimer: null,
+};
+
+// ── Status ──────────────────────────────────────────────────────────────────
+async function checkStatus() {
+  try {
+    const d = await api.get('/api/status');
+    const dot = document.getElementById('status-dot');
+    const txt = document.getElementById('status-text');
+    if (d.ok) {
+      dot.className = 'status-dot ok';
+      txt.textContent = `${d.hostname} · podman ${d.version}`;
+    } else {
+      dot.className = 'status-dot err';
+      txt.textContent = d.error || 'Podman unavailable';
+    }
+  } catch(e) {
+    document.getElementById('status-dot').className = 'status-dot err';
+    document.getElementById('status-text').textContent = 'Server unreachable';
+  }
+}
+
+// ── Containers ──────────────────────────────────────────────────────────────
+async function loadContainers() {
+  try {
+    state.containers = await api.get('/api/containers?all=true');
+    document.getElementById('containers-error').innerHTML = '';
+    renderContainerStats();
+    renderContainers();
+  } catch(e) {
+    document.getElementById('containers-error').innerHTML = errorBanner('Failed to load containers: ' + e.message);
+  }
+}
+
+function renderContainerStats() {
+  const c = state.containers;
+  const running = c.filter(x => x.state === 'running').length;
+  const exited = c.filter(x => x.state === 'exited' || x.state === 'stopped').length;
+  const other = c.length - running - exited;
+  document.getElementById('container-stats').innerHTML = `
+    <div class="stat-card"><div class="stat-label">Total</div><div class="stat-value">${c.length}</div></div>
+    <div class="stat-card"><div class="stat-label">Running</div><div class="stat-value green">${running}</div></div>
+    <div class="stat-card"><div class="stat-label">Stopped</div><div class="stat-value red">${exited}</div></div>
+    <div class="stat-card"><div class="stat-label">Other</div><div class="stat-value yellow">${other}</div></div>
+  `;
+}
+
+function renderContainers() {
+  const q = document.getElementById('container-search').value.toLowerCase();
+  let rows = state.containers.filter(c => {
+    if (state.filter === 'running' && c.state !== 'running') return false;
+    if (state.filter === 'exited' && c.state !== 'exited' && c.state !== 'stopped') return false;
+    if (!q) return true;
+    return c.id.includes(q) || c.names.join(' ').toLowerCase().includes(q) || c.image.toLowerCase().includes(q);
+  });
+
+  if (!rows.length) {
+    document.getElementById('containers-table').innerHTML =
+      `<div class="empty-state"><div class="icon">□</div><p>No containers match the current filter.</p></div>`;
+    return;
+  }
+
+  const rowsHtml = rows.map(c => {
+    const name = c.names[0] || c.id;
+    const ports = c.ports.slice(0,2).join(', ') + (c.ports.length > 2 ? ` +${c.ports.length-2}` : '');
+    const created = relTime(c.created);
+    const badgeClass = 'badge-' + c.state.replace(' ','').toLowerCase();
+    const canStart = c.state !== 'running';
+    const canStop = c.state === 'running';
+    return `<tr>
+      <td><span class="cell-mono cell-muted">${c.id}</span></td>
+      <td><span class="cell-name">${escHtml(name)}</span></td>
+      <td><span class="cell-image" title="${escHtml(c.image)}">${escHtml(c.image)}</span></td>
+      <td><span class="badge ${badgeClass}">${c.state}</span></td>
+      <td><span class="cell-muted">${escHtml(ports || '—')}</span></td>
+      <td><span class="cell-muted">${created}</span></td>
+      <td>
+        <div class="row-actions">
+          ${canStart ? `<button class="act-btn start" onclick="containerAction('start','${c.id_full}')">▶ Start</button>` : ''}
+          ${canStop ? `<button class="act-btn stop" onclick="containerAction('stop','${c.id_full}')">■ Stop</button>` : ''}
+          ${canStop ? `<button class="act-btn" onclick="containerAction('restart','${c.id_full}')">↺ Restart</button>` : ''}
+          <button class="act-btn" onclick="openDrawer('${c.id_full}','${escHtml(name)}')">Inspect</button>
+          <button class="act-btn remove" onclick="removeContainer('${c.id_full}')">✕</button>
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+
+  document.getElementById('containers-table').innerHTML = `
+    <table>
+      <thead><tr>
+        <th>ID</th><th>Name</th><th>Image</th><th>State</th><th>Ports</th><th>Created</th><th style="min-width:200px">Actions</th>
+      </tr></thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>`;
+}
+
+async function containerAction(action, cid) {
+  try {
+    await api.post(`/api/containers/${cid}/${action}`);
+    await loadContainers();
+    if (state.drawer.open && state.drawer.cid === cid && state.drawer.tab === 'stats') {
+      refreshDrawerStats(cid);
+    }
+  } catch(e) { alert('Error: ' + e.message); }
+}
+
+async function removeContainer(cid) {
+  if (!confirm('Remove this container?')) return;
+  try {
+    const r = await api.del(`/api/containers/${cid}/remove`);
+    if (!r.ok) alert('Remove failed: ' + r.error);
+    await loadContainers();
+  } catch(e) { alert('Error: ' + e.message); }
+}
+
+// ── Images ──────────────────────────────────────────────────────────────────
+async function loadImages() {
+  try {
+    state.images = await api.get('/api/images');
+    renderImages();
+  } catch(e) {
+    document.getElementById('images-error').innerHTML = errorBanner('Failed to load images: ' + e.message);
+  }
+}
+
+function renderImages() {
+  const q = document.getElementById('image-search').value.toLowerCase();
+  let rows = state.images.filter(img =>
+    !q || img.id.includes(q) || img.names.join(' ').toLowerCase().includes(q)
+  );
+  if (!rows.length) {
+    document.getElementById('images-table').innerHTML =
+      `<div class="empty-state"><div class="icon">⊟</div><p>No images found.</p></div>`;
+    return;
+  }
+  const html = rows.map(img => {
+    const name = img.names[0] || '<none>';
+    return `<tr>
+      <td><span class="cell-mono cell-muted">${img.id}</span></td>
+      <td><span class="image-name" title="${escHtml(img.names.join(', '))}">
+        ${escHtml(img.names.slice(0,2).join('<br>') || '&lt;none&gt;')}
+      </span></td>
+      <td><span class="cell-muted">${fmtBytes(img.size)}</span></td>
+      <td><span class="cell-muted">${relTime(img.created)}</span></td>
+      <td>
+        <div class="row-actions">
+          <button class="act-btn remove" onclick="removeImage('${img.id_full}')">✕ Remove</button>
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+  document.getElementById('images-table').innerHTML = `
+    <table>
+      <thead><tr><th>ID</th><th>Repository:Tag</th><th>Size</th><th>Created</th><th>Actions</th></tr></thead>
+      <tbody>${html}</tbody>
+    </table>`;
+}
+
+async function removeImage(iid) {
+  if (!confirm('Remove this image? Containers using it must be stopped first.')) return;
+  try {
+    const r = await api.del(`/api/images/${iid}/remove`);
+    if (!r.ok) alert('Remove failed: ' + r.error);
+    await loadImages();
+  } catch(e) { alert('Error: ' + e.message); }
+}
+
+// ── Networks ─────────────────────────────────────────────────────────────────
+async function loadNetworks() {
+  try {
+    const networks = await api.get('/api/networks');
+    if (!networks.length) {
+      document.getElementById('networks-table').innerHTML =
+        `<div class="empty-state"><div class="icon">⌀</div><p>No networks found.</p></div>`;
+      return;
+    }
+    const html = networks.map(n => `<tr>
+      <td><span class="cell-name">${escHtml(n.name || '')}</span></td>
+      <td><span class="cell-muted">${escHtml(n.driver || '')}</span></td>
+      <td><span class="cell-mono cell-muted">${escHtml((n.subnets||[]).map(s=>s.subnet).join(', ') || '—')}</span></td>
+      <td><span class="cell-muted">${n.internal ? 'Internal' : 'External'}</span></td>
+    </tr>`).join('');
+    document.getElementById('networks-table').innerHTML = `
+      <table>
+        <thead><tr><th>Name</th><th>Driver</th><th>Subnet</th><th>Scope</th></tr></thead>
+        <tbody>${html}</tbody>
+      </table>`;
+  } catch(e) {
+    document.getElementById('networks-table').innerHTML = errorBanner('Failed to load networks: ' + e.message);
+  }
+}
+
+// ── Volumes ──────────────────────────────────────────────────────────────────
+async function loadVolumes() {
+  try {
+    const volumes = await api.get('/api/volumes');
+    if (!volumes.length) {
+      document.getElementById('volumes-table').innerHTML =
+        `<div class="empty-state"><div class="icon">⊘</div><p>No volumes found.</p></div>`;
+      return;
+    }
+    const html = volumes.map(v => `<tr>
+      <td><span class="cell-name">${escHtml(v.Name || '')}</span></td>
+      <td><span class="cell-muted">${escHtml(v.Driver || '')}</span></td>
+      <td><span class="cell-mono cell-muted" style="font-size:11px">${escHtml(v.Mountpoint || '')}</span></td>
+      <td><span class="cell-muted">${relTime(v.CreatedAt ? Date.parse(v.CreatedAt)/1000 : 0)}</span></td>
+    </tr>`).join('');
+    document.getElementById('volumes-table').innerHTML = `
+      <table>
+        <thead><tr><th>Name</th><th>Driver</th><th>Mount Point</th><th>Created</th></tr></thead>
+        <tbody>${html}</tbody>
+      </table>`;
+  } catch(e) {
+    document.getElementById('volumes-table').innerHTML = errorBanner('Failed to load volumes: ' + e.message);
+  }
+}
+
+// ── Drawer ───────────────────────────────────────────────────────────────────
+function openDrawer(cid, name) {
+  state.drawer = { open: true, cid, name, tab: 'info' };
+  document.getElementById('drawer-title').textContent = name;
+  document.getElementById('drawer').classList.add('open');
+  document.getElementById('overlay').classList.add('open');
+  showDrawerTab('info');
+}
+
+function closeDrawer() {
+  state.drawer.open = false;
+  document.getElementById('drawer').classList.remove('open');
+  document.getElementById('overlay').classList.remove('open');
+}
+
+function showDrawerTab(tab) {
+  state.drawer.tab = tab;
+  document.querySelectorAll('.drawer-tab').forEach(b => {
+    b.classList.toggle('active', b.textContent.toLowerCase() === tab.toLowerCase());
+  });
+  const cid = state.drawer.cid;
+  if (tab === 'info') loadDrawerInfo(cid);
+  else if (tab === 'logs') loadDrawerLogs(cid);
+  else if (tab === 'stats') loadDrawerStats(cid);
+}
+
+async function loadDrawerInfo(cid) {
+  document.getElementById('drawer-body').innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+  try {
+    const d = await api.get(`/api/containers/${cid}/inspect`);
+    const cfg = d.Config || {};
+    const hc = d.HostConfig || {};
+    const st = d.State || {};
+    const net = d.NetworkSettings || {};
+    const mounts = (d.Mounts || []).map(m =>
+      `<div class="kv-key">${escHtml(m.Source||'')}</div><div class="kv-val">→ ${escHtml(m.Destination||'')} [${m.Mode||'ro'}]</div>`
+    ).join('');
+    const envVars = (cfg.Env || []).slice(0,20).map(e =>
+      `<div class="kv-key" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(e.split('=')[0])}</div>
+       <div class="kv-val" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(e.split('=').slice(1).join('='))}</div>`
+    ).join('');
+
+    document.getElementById('drawer-body').innerHTML = `
+      <div class="detail-section">
+        <h4>Container</h4>
+        <div class="kv-grid">
+          <div class="kv-key">ID</div><div class="kv-val">${escHtml(d.Id||'')}</div>
+          <div class="kv-key">Name</div><div class="kv-val">${escHtml((d.Name||'').replace(/^\//,''))}</div>
+          <div class="kv-key">Image</div><div class="kv-val">${escHtml(cfg.Image||'')}</div>
+          <div class="kv-key">Command</div><div class="kv-val">${escHtml((cfg.Cmd||[]).join(' '))}</div>
+          <div class="kv-key">Entrypoint</div><div class="kv-val">${escHtml((cfg.Entrypoint||[]).join(' '))}</div>
+          <div class="kv-key">Created</div><div class="kv-val">${escHtml(d.Created||'')}</div>
+          <div class="kv-key">Restart</div><div class="kv-val">${escHtml(hc.RestartPolicy?.Name||'no')}</div>
+        </div>
+      </div>
+      <div class="detail-section">
+        <h4>State</h4>
+        <div class="kv-grid">
+          <div class="kv-key">Status</div><div class="kv-val">${escHtml(st.Status||'')}</div>
+          <div class="kv-key">Started</div><div class="kv-val">${escHtml(st.StartedAt||'')}</div>
+          <div class="kv-key">PID</div><div class="kv-val">${st.Pid||'—'}</div>
+          <div class="kv-key">Exit Code</div><div class="kv-val">${st.ExitCode??'—'}</div>
+        </div>
+      </div>
+      ${mounts ? `<div class="detail-section"><h4>Mounts</h4><div class="kv-grid">${mounts}</div></div>` : ''}
+      ${envVars ? `<div class="detail-section"><h4>Environment</h4><div class="kv-grid" style="font-size:11px">${envVars}</div></div>` : ''}
+    `;
+  } catch(e) {
+    document.getElementById('drawer-body').innerHTML = errorBanner('Failed to inspect: ' + e.message);
+  }
+}
+
+async function loadDrawerLogs(cid) {
+  document.getElementById('drawer-body').innerHTML = '<div class="loading"><div class="spinner"></div><br>Fetching logs…</div>';
+  try {
+    const d = await api.get(`/api/containers/${cid}/logs?tail=200`);
+    const text = Array.isArray(d.logs) ? d.logs.join('\n') : (d.logs || '(no logs)');
+    document.getElementById('drawer-body').innerHTML =
+      `<div style="margin-bottom:10px;display:flex;gap:8px;align-items:center">
+        <span style="font-size:12px;color:var(--text3)">Last 200 lines</span>
+        <button class="btn" onclick="loadDrawerLogs('${cid}')">↻ Refresh</button>
+      </div>
+      <div class="log-box" id="log-output">${escHtml(text)}</div>`;
+    const lb = document.getElementById('log-output');
+    lb.scrollTop = lb.scrollHeight;
+  } catch(e) {
+    document.getElementById('drawer-body').innerHTML = errorBanner('Failed to load logs: ' + e.message);
+  }
+}
+
+async function loadDrawerStats(cid) {
+  document.getElementById('drawer-body').innerHTML = '<div class="loading"><div class="spinner"></div><br>Fetching stats…</div>';
+  await refreshDrawerStats(cid);
+}
+
+async function refreshDrawerStats(cid) {
+  try {
+    const d = await api.get(`/api/containers/${cid}/stats`);
+    if (d.error) {
+      document.getElementById('drawer-body').innerHTML = errorBanner(d.error);
+      return;
+    }
+    const cpuDelta = (d.cpu_stats?.cpu_usage?.total_usage||0) - (d.precpu_stats?.cpu_usage?.total_usage||0);
+    const sysDelta = (d.cpu_stats?.system_cpu_usage||0) - (d.precpu_stats?.system_cpu_usage||0);
+    const cpuPct = sysDelta > 0 ? (cpuDelta / sysDelta) * (d.cpu_stats?.online_cpus||1) * 100 : 0;
+    const memUsed = d.memory_stats?.usage||0;
+    const memLimit = d.memory_stats?.limit||1;
+    const memPct = memUsed / memLimit * 100;
+    const netRx = Object.values(d.networks||{}).reduce((a,n)=>a+(n.rx_bytes||0),0);
+    const netTx = Object.values(d.networks||{}).reduce((a,n)=>a+(n.tx_bytes||0),0);
+
+    document.getElementById('drawer-body').innerHTML = `
+      <div style="margin-bottom:10px;display:flex;justify-content:flex-end">
+        <button class="btn" onclick="refreshDrawerStats('${cid}')">↻ Refresh</button>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-mini">
+          <div class="label">CPU Usage</div>
+          <div class="value">${cpuPct.toFixed(2)}%</div>
+          <div class="progress-bar"><div class="progress-fill ${cpuPct>80?'danger':cpuPct>50?'warn':''}" style="width:${Math.min(cpuPct,100).toFixed(1)}%"></div></div>
+        </div>
+        <div class="stat-mini">
+          <div class="label">Memory</div>
+          <div class="value">${fmtBytes(memUsed)}</div>
+          <div style="font-size:11px;color:var(--text3)">of ${fmtBytes(memLimit)}</div>
+          <div class="progress-bar"><div class="progress-fill ${memPct>80?'danger':memPct>60?'warn':''}" style="width:${Math.min(memPct,100).toFixed(1)}%"></div></div>
+        </div>
+        <div class="stat-mini">
+          <div class="label">Network RX</div>
+          <div class="value">${fmtBytes(netRx)}</div>
+        </div>
+        <div class="stat-mini">
+          <div class="label">Network TX</div>
+          <div class="value">${fmtBytes(netTx)}</div>
+        </div>
+        ${(d.blkio_stats?.io_service_bytes_recursive||[]).length ? `
+        <div class="stat-mini">
+          <div class="label">Block I/O Read</div>
+          <div class="value">${fmtBytes((d.blkio_stats.io_service_bytes_recursive.find(x=>x.op==='read')||{}).value||0)}</div>
+        </div>
+        <div class="stat-mini">
+          <div class="label">Block I/O Write</div>
+          <div class="value">${fmtBytes((d.blkio_stats.io_service_bytes_recursive.find(x=>x.op==='write')||{}).value||0)}</div>
+        </div>` : ''}
+      </div>
+    `;
+  } catch(e) {
+    document.getElementById('drawer-body').innerHTML = errorBanner('Failed to get stats: ' + e.message);
+  }
+}
+
+// ── Navigation & filters ─────────────────────────────────────────────────────
+function showPanel(name) {
+  state.activePanel = name;
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('panel-' + name).classList.add('active');
+  document.querySelectorAll('nav button').forEach((b,i) => {
+    b.classList.toggle('active', ['containers','images','networks','volumes'][i] === name);
+  });
+  if (name === 'images') loadImages();
+  if (name === 'networks') loadNetworks();
+  if (name === 'volumes') loadVolumes();
+}
+
+function setFilter(f) {
+  state.filter = f;
+  ['all','running','exited'].forEach(x => {
+    document.getElementById('filter-' + x).classList.toggle('active', x === f);
+  });
+  renderContainers();
+}
+
+async function refresh() {
+  await checkStatus();
+  if (state.activePanel === 'containers') await loadContainers();
+  if (state.activePanel === 'images') await loadImages();
+  if (state.activePanel === 'networks') await loadNetworks();
+  if (state.activePanel === 'volumes') await loadVolumes();
+}
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+function escHtml(s) {
+  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function fmtBytes(b) {
+  if (!b) return '0 B';
+  const u = ['B','KB','MB','GB','TB'];
+  let i = 0; b = +b;
+  while (b >= 1024 && i < 4) { b /= 1024; i++; }
+  return b.toFixed(i ? 1 : 0) + ' ' + u[i];
+}
+function relTime(ts) {
+  if (!ts) return '—';
+  const d = Date.now() / 1000 - ts;
+  if (d < 60) return `${Math.floor(d)}s ago`;
+  if (d < 3600) return `${Math.floor(d/60)}m ago`;
+  if (d < 86400) return `${Math.floor(d/3600)}h ago`;
+  return `${Math.floor(d/86400)}d ago`;
+}
+function errorBanner(msg) {
+  return `<div class="error-banner"><strong>Error:</strong> ${escHtml(msg)}</div>`;
+}
+
+// ── Init ─────────────────────────────────────────────────────────────────────
+(async () => {
+  await checkStatus();
+  await loadContainers();
+  // Auto-refresh every 15 seconds
+  setInterval(() => {
+    if (state.activePanel === 'containers') loadContainers();
+  }, 15000);
+  setInterval(checkStatus, 30000);
+})();
+</script>
+</body>
+</html>
